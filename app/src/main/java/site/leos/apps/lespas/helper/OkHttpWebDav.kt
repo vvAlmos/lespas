@@ -522,7 +522,7 @@ class OkHttpWebDav(userId: String, secret: String, serverAddress: String, selfSi
             val uploadHttpClient = httpClient.newBuilder().readTimeout(10, TimeUnit.MINUTES).writeTimeout(10, TimeUnit.MINUTES).build()
             var chunkSize = CHUNK_SIZE
             while(index < size) {
-                if (sp.getBoolean(wifionlyKey, true)) {
+                if (sp.getBoolean(wifionlyKey, false)) {
                     if ((ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager).isActiveNetworkMetered) throw NetworkErrorException()
                 }
 
@@ -621,7 +621,7 @@ class OkHttpWebDav(userId: String, secret: String, serverAddress: String, selfSi
                     index++
                 } else break
 
-                if (sp.getBoolean(wifionlyKey, true) && connectivityManager.isActiveNetworkMetered) throw NetworkErrorException()
+                if (sp.getBoolean(wifionlyKey, false) && connectivityManager.isActiveNetworkMetered) throw NetworkErrorException()
 
                 chunkName = "${chunkFolder}/${String.format(Locale.ROOT, "%05d", index)}"
                 //Log.e(">>>>>>", chunkName)

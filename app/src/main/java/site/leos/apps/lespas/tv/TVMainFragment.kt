@@ -64,6 +64,10 @@ import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import kotlin.math.roundToInt
+import android.content.SharedPreferences
+import android.widget.Toast
+import androidx.preference.PreferenceManager
+import site.leos.apps.lespas.sync.Action
 
 class TVMainFragment: Fragment() {
     private lateinit var myAlbumsAdapter: AlbumGridAdapter
@@ -89,6 +93,48 @@ class TVMainFragment: Fragment() {
 
     private val imageLoaderViewModel: NCShareViewModel by activityViewModels()
     private val albumsModel: AlbumViewModel by activityViewModels()
+    private var statusToast: Toast? = null
+    private var lastStatusToast = 0L
+    private lateinit var syncPrefs: SharedPreferences
+    private lateinit var keySyncStage: String
+    private lateinit var keySyncAction: String
+    private val syncStatusListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == keySyncStage || key == keySyncAction) showSyncStatus()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        syncPrefs = PreferenceManager.getDefaultSharedPreferences(requireContext())
+        keySyncStage = getString(R.string.sync_status_pref_key)
+        keySyncAction = getString(R.string.sync_status_local_action_pref_key)
+        syncPrefs.registerOnSharedPreferenceChangeListener(syncStatusListener)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        syncPrefs.unregisterOnSharedPreferenceChangeListener(syncStatusListener)
+    }
+
+    private fun showSyncStatus() {
+        val stage = syncPrefs.getString(keySyncStage, "")?.substringBefore('|')?.toIntOrNull()
+        val action = syncPrefs.getString(keySyncAction, "")?.split("``") ?: emptyList()
+        val isFinal = stage != null && stage >= Action.SYNC_RESULT_FINISHED
+        val text = when (stage) {
+            Action.SYNC_RESULT_FINISHED -> "Scan finished"
+            Action.SYNC_RESULT_NO_WIFI -> "Scan stopped: network is metered"
+            Action.SYNC_RESULT_ERROR_GENERAL -> "Scan stopped by an error. Reopen the app to retry"
+            else -> when (action.getOrNull(0)?.toIntOrNull()) {
+                Action.ACTION_COLLECT_REMOTE_CHANGES -> "Looking for folders… ${action.getOrElse(1) { "" }.trim()}"
+                Action.ACTION_CREATE_ALBUM_FROM_SERVER, Action.ACTION_UPDATE_ALBUM_FROM_SERVER -> "Scanning: ${action.getOrElse(1) { "" }}"
+                else -> return
+            }
+        }
+        val now = System.currentTimeMillis()
+        if (!isFinal && now - lastStatusToast < 2500) return
+        lastStatusToast = now
+        statusToast?.cancel()
+        statusToast = Toast.makeText(requireContext().applicationContext, text, Toast.LENGTH_SHORT).also { it.show() }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

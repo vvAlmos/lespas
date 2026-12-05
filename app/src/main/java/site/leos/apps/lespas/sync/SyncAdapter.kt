@@ -1090,6 +1090,7 @@ class SyncAdapter @JvmOverloads constructor(private val application: Application
     }
 
     private fun collectAlbumFolders(relPath: String, out: MutableList<OkHttpWebDav.DAVResource>) {
+        reportActionStatus(Action.ACTION_COLLECT_REMOTE_CHANGES, relPath.ifEmpty { " " }, " ", " ", " ", System.currentTimeMillis())
         val listing = webDav.list(if (relPath.isEmpty()) lespasBase else "$lespasBase/$relPath", OkHttpWebDav.FOLDER_CONTENT_DEPTH)
         val self = listing.first()          // the folder's own id / eTag / modified
         val children = listing.drop(1)
@@ -1585,6 +1586,7 @@ class SyncAdapter @JvmOverloads constructor(private val application: Application
 
                     // update row when everything's fine. any thing that broke before this point will be captured by exception handler and will be worked on again in next round of sync
                     photoRepository.upsert(changedPhoto)
+                    if (i % 10 == 0) reportActionStatus(Action.ACTION_UPDATE_ALBUM_FROM_SERVER, "${changedAlbum.name}  (${i + 1}/${changedPhotos.size})", " ", " ", " ", System.currentTimeMillis())
 
                     if (i == 0) {
                         // Time to show updated album in AlbumFragment
@@ -2151,7 +2153,7 @@ class SyncAdapter @JvmOverloads constructor(private val application: Application
     }
 
     private fun checkConnection() {
-        if (sp.getBoolean(wifionlyKey, true) && (application.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager).isActiveNetworkMetered) {
+        if (sp.getBoolean(wifionlyKey, false) && (application.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager).isActiveNetworkMetered) {
             reportStage(Action.SYNC_RESULT_NO_WIFI)
             throw NetworkErrorException()
         }
