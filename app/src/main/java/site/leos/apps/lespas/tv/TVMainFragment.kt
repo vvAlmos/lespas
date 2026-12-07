@@ -93,13 +93,33 @@ class TVMainFragment: Fragment() {
 
     private val imageLoaderViewModel: NCShareViewModel by activityViewModels()
     private val albumsModel: AlbumViewModel by activityViewModels()
+
+    private val nameCollator = (android.icu.text.Collator.getInstance() as android.icu.text.RuleBasedCollator).apply { setNumericCollation(true) }
+    private fun yearOf(album: Album): Int? = album.name.substringBefore('/').take(4).takeIf { it.length == 4 && it.all { c -> c.isDigit() } }?.toInt()
+    private val albumComparator = Comparator<Album> { a, b ->
+        val yearA = yearOf(a)
+        val yearB = yearOf(b)
+        when {
+            yearA != null && yearB != null && yearA != yearB -> yearB.compareTo(yearA)   // newest year first
+            yearA != null && yearB == null -> -1                                         // year folders before the rest
+            yearA == null && yearB != null -> 1
+            else -> nameCollator.compare(a.name, b.name)                                 // same year or no year: A→Z
+        }
+    }
+    
     private var statusToast: Toast? = null
     private var lastStatusToast = 0L
+    private var scannedAnything = false
+    private var networkBlocked = false
     private lateinit var syncPrefs: SharedPreferences
     private lateinit var keySyncStage: String
     private lateinit var keySyncAction: String
     private val syncStatusListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-        if (key == keySyncStage || key == keySyncAction) showSyncStatus()
+        when (key) {
+            keySyncStage -> onSyncStage()
+            keySyncAction -> onSyncAction()
+            else -> Unit
+        }
     }
 
     override fun onResume() {
@@ -115,22 +135,30 @@ class TVMainFragment: Fragment() {
         syncPrefs.unregisterOnSharedPreferenceChangeListener(syncStatusListener)
     }
 
-    private fun showSyncStatus() {
-        val stage = syncPrefs.getString(keySyncStage, "")?.substringBefore('|')?.toIntOrNull()
-        val action = syncPrefs.getString(keySyncAction, "")?.split("``") ?: emptyList()
-        val isFinal = stage != null && stage >= Action.SYNC_RESULT_FINISHED
-        val text = when (stage) {
-            Action.SYNC_RESULT_FINISHED -> "Scan finished"
-            Action.SYNC_RESULT_NO_WIFI -> "Scan stopped: network is metered"
-            Action.SYNC_RESULT_ERROR_GENERAL -> "Scan stopped by an error. Reopen the app to retry"
-            else -> when (action.getOrNull(0)?.toIntOrNull()) {
-                Action.ACTION_COLLECT_REMOTE_CHANGES -> "Looking for folders… ${action.getOrElse(1) { "" }.trim()}"
-                Action.ACTION_CREATE_ALBUM_FROM_SERVER, Action.ACTION_UPDATE_ALBUM_FROM_SERVER -> "Scanning: ${action.getOrElse(1) { "" }}"
-                else -> return
+    // Stage changes: speak only at the end of a scan, and only if there is something to report
+    private fun onSyncStage() {
+        when (syncPrefs.getString(keySyncStage, "")?.substringBefore('|')?.toIntOrNull()) {
+            Action.SYNC_STAGE_STARTED -> { scannedAnything = false; networkBlocked = false }
+            Action.SYNC_RESULT_FINISHED -> if (scannedAnything) showStatus("Scan finished", force = true)
+            Action.SYNC_RESULT_NO_WIFI -> { networkBlocked = true; showStatus("Scan stopped: network is metered", force = true) }
+            Action.SYNC_RESULT_ERROR_GENERAL -> if (!networkBlocked) showStatus("Scan stopped by an error. Reopen the app to retry", force = true)
+        }
+    }
+
+    // Action changes: react only while photos are actually being added to an album
+    private fun onSyncAction() {
+        val action = syncPrefs.getString(keySyncAction, "")?.split("``") ?: return
+        when (action.getOrNull(0)?.toIntOrNull()) {
+            Action.ACTION_CREATE_ALBUM_FROM_SERVER, Action.ACTION_UPDATE_ALBUM_FROM_SERVER -> {
+                scannedAnything = true
+                showStatus("Scanning: ${action.getOrElse(1) { "" }}", force = false)
             }
         }
+    }
+
+    private fun showStatus(text: String, force: Boolean) {
         val now = System.currentTimeMillis()
-        if (!isFinal && now - lastStatusToast < 2500) return
+        if (!force && now - lastStatusToast < 2500) return
         lastStatusToast = now
         statusToast?.cancel()
         statusToast = Toast.makeText(requireContext().applicationContext, text, Toast.LENGTH_SHORT).also { it.show() }
@@ -287,7 +315,7 @@ class TVMainFragment: Fragment() {
 
         viewLifecycleOwner.lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                launch { albumsModel.allAlbumsByEndDate.collect { albums -> myAlbumsAdapter.submitList(albums) }}
+                launch { albumsModel.allAlbumsByEndDate.collect { albums -> myAlbumsAdapter.submitList(albums.sortedWith(albumComparator)) }}
                 launch { imageLoaderViewModel.shareWithMe.collect { shares ->
                     sharedWithAdapter.submitList(shares) {
                         sharedWithMeTitleView.isEnabled = true
