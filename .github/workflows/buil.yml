@@ -18,6 +18,12 @@ jobs:
           test -n "$DEBUG_KEYSTORE_B64" || { echo "Secret DEBUG_KEYSTORE_B64 is missing"; exit 1; }
           mkdir -p ~/.android
           echo "$DEBUG_KEYSTORE_B64" | base64 -d > ~/.android/debug.keystore
+      - name: Check signing key
+        run: |
+          echo "secret length: ${#DEBUG_KEYSTORE_B64} characters (expect about 3,550)"
+          ls -l ~/.android/debug.keystore
+          echo "first bytes: $(od -An -tx1 -N8 ~/.android/debug.keystore)   (a valid key starts with 30 82)"
+          keytool -list -keystore ~/.android/debug.keystore -storepass android
       - name: Accept Android SDK licenses
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
       - name: Build release APK
